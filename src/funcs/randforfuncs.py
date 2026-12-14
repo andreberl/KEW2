@@ -1,12 +1,15 @@
 """Functions to perform logistic regression."""
-
+#enable non-interactive plot backend with pyqt6
+import matplotlib
+matplotlib.use("QtAgg")
+#import libraries
 import polars as pl
+import matplotlib.pyplot as plt
 from pathlib import Path
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import classification_report, roc_auc_score
+from sklearn.metrics import classification_report, ConfusionMatrixDisplay
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
-from sklearn.impute import SimpleImputer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -102,9 +105,10 @@ def train_random_forest(
     model = make_pipeline(
         preprocess,
         RandomForestClassifier(
-            n_estimators= 50,
+            n_estimators= 300,
             random_state= 35,
-            class_weight="balanced"
+            class_weight="balanced",
+            n_jobs=-1
         )
     )
 
@@ -124,4 +128,16 @@ def train_random_forest(
         "report": classification_report(y_test, predictions),
     }
 
+    ConfusionMatrixDisplay.from_predictions(
+        y_test,
+        predictions,
+        display_labels=["Not Identified (0)", "Identified (1)"],
+        cmap="Greens",
+        values_format="d"
+    )
+    plt.title("Random forest: test set")
+    plt.tight_layout()
+    plt.show()
+
     return model, results
+
