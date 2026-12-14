@@ -1,0 +1,127 @@
+"""Functions to perform logistic regression."""
+
+import polars as pl
+from pathlib import Path
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, roc_auc_score
+from sklearn.model_selection import train_test_split
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder
+
+def combine_data(ident: Path, unident: Path):
+    """
+    Combine data and add binary identifier.
+    1 for Identified
+    0 for Unidentified
+    In "identified" column.
+    """
+    # Convert to df and add "Identified" column
+    df_ident = pl.read_csv(
+        ident,
+        schema_overrides={
+            "Ctrl_gbifID": pl.String, 
+            "Ctrl_year": pl.Int64, 
+            "parseGBIF_decimalLatitude": pl.Float64,
+            "parseGBIF_decimalLongitude": pl.Float64
+            }
+        )
+    df_ident = df_ident.with_columns(
+        pl.lit("1").alias("identified")
+    )
+
+    df_unident = pl.read_csv(
+        unident,
+        schema_overrides={
+            "Ctrl_gbifID": pl.String, 
+            "Ctrl_year": pl.Int64, 
+            "parseGBIF_decimalLatitude": pl.Float64,
+            "parseGBIF_decimalLongitude": pl.Float64
+            }
+        )
+    df_unident = df_unident.with_columns(
+        pl.lit("0").alias("identified")
+    )
+
+    #Combine df's
+    df = pl.concat([df_ident, df_unident])
+
+    return df
+
+def df_sample_set(df: pl.DataFrame, size: int):
+    """ Pull a sample set of given size """
+    sample = df.sample(n = size, seed = 35)
+    return sample
+
+def fill_nulls(df: pl.DataFrame, column_name: str, fill_value):
+    """ Fill missing values with fill_value and add column {column_name}_missing"""
+    df_filled = df.with_columns(
+        pl.col(column_name).is_null().cast(pl.Int8).alias(f"{column_name}_missing"),
+        pl.col(column_name).fill_null(fill_value)
+    )
+    return df_filled
+
+def train_random_forest(
+        df: pl.DataFrame,
+        feature_cols: list[str],
+        outcome_col: str
+        ):
+    """ Build a random forest model """
+    data = df.select(feature_cols + [outcome_col]).to_pandas()
+
+    X = data[feature_cols]
+    y = data[outcome_col]
+
+    #numeric_cols = X.select_dtypes(include = "number").columns.tolist()
+    categorical_cols = X.select_dtypes(exclude = "number").columns.tolist()
+
+    preprocess = ColumnTransformer([
+        ("categorical", make_pipeline(
+            OneHotEncoder(handle_unknown= "ignore",
+                          sparse_output=True)),
+            categorical_cols),
+        ],
+        remainder = "passthrough"
+        )
+
+    print(df.select(pl.col("Ctrl_countryCode").n_unique()))
+    
+    for col in feature_cols:
+        print(col, df[col].dtype)
+        if df[col].dtype.is_numeric():
+            print(
+                df.select(
+                    pl.col(col).is_infinite().sum().alias("infinite"),
+                    pl.col(col).is_nan().sum().alias("nan"),
+                    pl.col(col).max().alias("max"),
+                    pl.col(col).min().alias("min")
+                )
+            )
+
+    model = make_pipeline(
+        preprocess,
+        RandomForestClassifier(
+            n_estimators= 50,
+            random_state= 35,
+            class_weight="balanced"
+        )
+    )
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size = 0.2,
+        random_state= 35,
+        stratify = y
+    )
+
+    model.fit(X_train, y_train)
+
+    predictions = model.predict(X_test)
+
+    results = {
+        "report": classification_report(y_test, predictions),
+    }
+
+    return model, results
