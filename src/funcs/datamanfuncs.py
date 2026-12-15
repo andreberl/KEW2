@@ -153,4 +153,80 @@ def decade_count(
     df_decade.write_csv(output_path)
     return df_decade
 
-        
+def combine_data(ident: Path, unident: Path):
+    """
+    Combine data and add binary identifier.
+    1 for Identified
+    0 for Unidentified
+    In "identified" column.
+    """
+    # Convert to df and add "Identified" column
+    df_ident = pl.read_csv(
+        ident,
+        schema_overrides={
+            "Ctrl_gbifID": pl.String, 
+            "Ctrl_year": pl.Int64, 
+            "parseGBIF_decimalLatitude": pl.Float64,
+            "parseGBIF_decimalLongitude": pl.Float64
+            }
+        )
+    df_ident = df_ident.with_columns(
+        pl.lit("1").alias("identified")
+    )
+
+    df_unident = pl.read_csv(
+        unident,
+        schema_overrides={
+            "Ctrl_gbifID": pl.String, 
+            "Ctrl_year": pl.Int64, 
+            "parseGBIF_decimalLatitude": pl.Float64,
+            "parseGBIF_decimalLongitude": pl.Float64
+            }
+        )
+    df_unident = df_unident.with_columns(
+        pl.lit("0").alias("identified")
+    )
+
+    #Combine df's
+    df = pl.concat([df_ident, df_unident])
+
+    return df
+
+def df_sample_set(df: pl.DataFrame, size: int):
+    """ Pull a sample set of given size """
+    sample = df.sample(n = size, seed = 35)
+    return sample
+
+def fill_nulls(df: pl.DataFrame, column_name: str, fill_value):
+    """ Fill missing values with fill_value and add column {column_name}_missing"""
+    df_filled = df.with_columns(
+        pl.col(column_name).is_null().cast(pl.Int8).alias(f"{column_name}_missing"),
+        pl.col(column_name).fill_null(fill_value)
+    )
+    return df_filled
+
+def add_by_genus(main_data: pl.DataFrame, by_genus_data: Path, sup_column: str):
+    """
+    Join data by genus to a df. 'on_column' represents the column name of the 
+    data of interest for string data.
+    """
+    df = main_data
+    # Read the supplementary file
+    df_supp = (
+        pl.read_csv(by_genus_data,
+                    schema_overrides={
+                        "genus": pl.String,
+                        sup_column: pl.String,
+                    })
+                    .select(["genus", sup_column])
+    )
+
+    df_supp_capped = df_supp.with_columns(
+        pl.col("genus").cast(pl.String).str.strip_chars().str.to_uppercase()
+    )
+    # Combine data into a single df adding the on_column as a new column
+    result = (
+        df.join(df_supp_capped, on="genus", how="left")
+    )
+    # Return combined df
+    return result
