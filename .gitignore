@@ -23,3 +23,17 @@ genus_country_enrichment.csv
 # Ignore large GBIF datasets
 top100_registros_identificados_campos_analise.csv
 top100_registros_nao_identificados_campos_analise.csv
+
+# Ignore saved R sessions and model objects
+.RData
+.Ruserdata
+*.rds
+
+# Ignore DuckDB databases
+*.duckdb
+*.duckdb.wal
+
+# Ignore generated Quarto files
+.quarto/
+Linear_model_building.html
+Linear_model_building_files/

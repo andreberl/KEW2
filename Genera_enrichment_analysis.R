@@ -6,8 +6,8 @@ library(dplyr)
 library(ggplot2)
 library(ggrepel)
 
-file_identified <- "~/Kew_2_Team_Challenge/parsegbif_sem_identificacao_2025 v2/top100_registros_identificados_campos_analise.csv"
-file_unidentified <- "~/Kew_2_Team_Challenge/parsegbif_sem_identificacao_2025 v2/top100_registros_nao_identificados_campos_analise.csv"
+file_identified <- "~/Kew_2_Git_Workspace/parsegbif_sem_identificacao_2025 v2/top100_registros_identificados_campos_analise.csv"
+file_unidentified <- "~/Kew_2_Git_Workspace/parsegbif_sem_identificacao_2025 v2/top100_registros_nao_identificados_campos_analise.csv"
 
 # Only create a connection if you don't already have one
 if (!exists("con") || !DBI::dbIsValid(con)) {

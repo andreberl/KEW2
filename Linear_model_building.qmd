@@ -1,0 +1,747 @@
+---
+title: "Linear models"
+format: typst
+editor: visual
+---
+
+## Linear Models to test which parameters affect identification rate
+
+Simple linear model for genus and identification –\> all else being random \<-- need to run Full_data_DuckDB first \<- not for the RAM light
+
+Starting with a null model for identification rate with no factors
+
+```{r}
+model_null <- glm(
+  identified ~ 1,
+  data = model_data,
+  family = binomial(link = "logit")
+)
+
+summary(model_null)
+
+plogis(coef(model_null))
+```
+
+Now doing a linear model with genus as the main explanatory factor for different identification rates. The dataset is too large to do this for the whole thing so creating a subset buy counting the different specimens for each genus and creating a smaller dataframe.
+
+```{r}
+genus_model_data <- dbGetQuery(
+  con,
+  "SELECT
+     UPPER(TRIM(genus)) AS genus,
+     COUNT(*) FILTER (WHERE identified = 1)
+       AS n_identified,
+     COUNT(*) FILTER (WHERE identified = 0)
+       AS n_unidentified
+   FROM specimens
+   WHERE genus IS NOT NULL
+     AND TRIM(genus) != ''
+   GROUP BY UPPER(TRIM(genus))
+   ORDER BY genus"
+)
+
+View(genus_model_data)
+
+sum(genus_model_data$n_identified) +
+  sum(genus_model_data$n_unidentified)
+
+
+head(genus_model_data)
+
+nrow(genus_model_data)
+
+#Converting genus to catagorical
+genus_model_data$genus <- factor(genus_model_data$genus)
+
+#New null model
+
+model_null_grouped <- glm(
+  cbind(n_identified, n_unidentified) ~ 1,
+  data = genus_model_data,
+  family = binomial(link= "logit")
+)
+
+summary(model_null_grouped)
+
+#New genus model with grouped data_frame
+
+model_genus <- glm(
+  cbind(n_identified, n_unidentified) ~ genus,
+  data = genus_model_data,
+  family = binomial(link = "logit")
+)
+
+summary(model_genus)
+
+
+#testing the effect of genus
+
+anova(
+  model_null_grouped,
+  model_genus,
+  test = "Chisq"
+)
+
+```
+
+```{r}
+
+#Creating a dataframe with predicted probabilities from the glm
+
+# Create dataframe for predictions
+
+genus_predictions <- data.frame(
+  genus = levels(genus_model_data$genus)
+)
+
+# Predict on the logit scale
+
+predictions <- predict(
+  model_genus,
+  newdata = genus_predictions,
+  type = "link",
+  se.fit = TRUE
+)
+
+# Convert to probabilities
+
+genus_predictions$probability <- plogis(
+  predictions$fit
+)
+
+# Calculate 95% confidence intervals
+
+genus_predictions$lower_CI <- plogis(
+  predictions$fit - 1.96 * predictions$se.fit
+)
+
+genus_predictions$upper_CI <- plogis(
+  predictions$fit + 1.96 * predictions$se.fit
+)
+
+# Sort from lowest to highest probability
+
+genus_predictions <- genus_predictions[
+  order(genus_predictions$probability),
+]
+
+
+View(genus_predictions)
+
+
+library(ggplot2)
+
+ggplot(genus_predictions, aes(x = genus, y = probability)) +
+  geom_col() +
+  geom_errorbar(aes(ymin = lower_CI, ymax = upper_CI), width = 0.2) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(title = "Identification Rate by Genus",
+       x = "Genus",
+       y = "Identification Rate" )
+
+
+```
+
+Now extending the model to include different factors in the dataset like country and collection year etc.
+
+#### starting with collection year in the model:
+
+```{r}
+genus_year_data <- dbGetQuery(
+  con,
+  "SELECT
+     UPPER(TRIM(genus)) AS genus,
+
+     TRY_CAST(Ctrl_year AS INTEGER) AS collection_year,
+
+     COUNT(*) FILTER (WHERE identified = 1)
+       AS n_identified,
+
+     COUNT(*) FILTER (WHERE identified = 0)
+       AS n_unidentified
+
+   FROM specimens
+
+   WHERE genus IS NOT NULL
+     AND TRIM(genus) != ''
+
+   GROUP BY
+     UPPER(TRIM(genus)),
+     TRY_CAST(Ctrl_year AS INTEGER)
+
+   ORDER BY genus, collection_year"
+)
+
+View(genus_year_data)
+
+#Verifying and checking this dataframe
+
+# Number of grouped rows
+nrow(genus_year_data)
+
+# Total number of specimens
+sum(genus_year_data$n_identified) +
+  sum(genus_year_data$n_unidentified)
+
+# Range of collection years
+range(genus_year_data$collection_year, na.rm = TRUE)
+
+# Summary of collection years
+summary(genus_year_data$collection_year)
+
+# Number of specimens with missing collection years
+sum(
+  genus_year_data$n_identified[
+    is.na(genus_year_data$collection_year)
+  ]
+) +
+  sum(
+    genus_year_data$n_unidentified[
+      is.na(genus_year_data$collection_year)
+    ]
+  )
+```
+
+25% of specimens don't ave an associated year (6 million) so we are seeing if this is correlated with identification
+
+```{r}
+year_missing_check <- dbGetQuery(
+  con,
+  "SELECT
+     identified,
+
+     COUNT(*) AS total_specimens,
+
+     COUNT(*) FILTER (
+       WHERE TRY_CAST(Ctrl_year AS INTEGER) IS NULL
+     ) AS missing_year,
+
+     100.0 * COUNT(*) FILTER (
+       WHERE TRY_CAST(Ctrl_year AS INTEGER) IS NULL
+     ) / COUNT(*) AS percentage_missing
+
+   FROM specimens
+
+   WHERE genus IS NOT NULL
+     AND TRIM(genus) != ''
+
+   GROUP BY identified
+   ORDER BY identified"
+)
+
+print(year_missing_check)
+```
+
+also investigating really early collection yearx
+
+```{r}
+early_years <- dbGetQuery(
+  con,
+  "SELECT
+     TRY_CAST(Ctrl_year AS INTEGER) AS collection_year,
+     COUNT(*) AS total_specimens
+
+   FROM specimens
+
+   WHERE TRY_CAST(Ctrl_year AS INTEGER) < 1700
+
+   GROUP BY collection_year
+   ORDER BY collection_year"
+)
+
+View(early_years)
+```
+
+Genus-year models for identification rate
+
+```{r}
+#Creating a dataframe with specimens that have a complete year identification
+
+genus_year_complete <- subset(
+  genus_year_data,
+  !is.na(collection_year)
+)
+
+genus_year_complete$genus <- factor(
+  genus_year_complete$genus
+)
+
+#Binning specimens into decades
+
+genus_year_complete$year_scaled <-
+  (genus_year_complete$collection_year - 1900) / 10
+
+#Refitting genus only model with this new subset
+
+model_genus_complete <- glm(
+  cbind(n_identified, n_unidentified) ~ genus,
+  data = genus_year_complete,
+  family = binomial(link = "logit")
+)
+
+#Adding in year to the model
+
+model_genus_year <- glm(
+  cbind(n_identified, n_unidentified) ~
+    genus + year_scaled,
+  data = genus_year_complete,
+  family = binomial(link = "logit")
+)
+
+summary(model_genus_year)
+
+#Checking if the year makes a difference
+anova(
+  model_genus_complete,
+  model_genus_year,
+  test = "Chisq"
+)
+
+#Calculating coefficients
+
+summary(model_genus_year)$coefficients[
+  "year_scaled", 
+]
+exp(coef(model_genus_year)["year_scaled"])
+
+
+```
+
+investigating if this is overdispersed as deviance is much higher than degrees of freedom
+
+```{r}
+#Carrying out pearson 
+
+sum(
+  residuals(model_genus_year, type = "pearson")^2
+) / df.residual(model_genus_year)
+
+#Checking for of a nonlinear works better
+library(splines)
+
+model_genus_year_nonlinear <- glm(
+  cbind(n_identified, n_unidentified) ~
+    genus + ns(year_scaled, df = 4),
+  data = genus_year_complete,
+  family = binomial(link = "logit")
+)
+
+
+anova(
+  model_genus_year,
+  model_genus_year_nonlinear,
+  test = "Chisq"
+)
+
+AIC(
+  model_genus_year,
+  model_genus_year_nonlinear
+)
+```
+
+Non-linear seems to look better –\> so visualising the relationship with ggplot
+
+This non-linear model includes 4 cubic splines ns( df=4) which allows for more flexibility and not just a constant increase or decrease per decade
+
+```{r}
+library(ggplot2)
+
+year_predictions <- expand.grid(
+  collection_year = 1800:2025,
+  genus = c(
+    "ACACIA",
+    "CAREX",
+    "PIPER",
+    "PHASEOLUS"
+  )
+)
+
+year_predictions$year_scaled <-
+  (year_predictions$collection_year - 1900) / 10
+
+year_predictions$probability <- predict(
+  model_genus_year_nonlinear,
+  newdata = year_predictions,
+  type = "response"
+)
+
+ggplot(
+  year_predictions,
+  aes(
+    x = collection_year,
+    y = probability,
+    colour = genus
+  )
+) +
+  geom_line(linewidth = 1) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    limits = c(0, 1)
+  ) +
+  labs(
+    x = "Collection year",
+    y = "Predicted probability of identification",
+    colour = "Genus",
+    title = "Temporal variation in species-level identification"
+  ) +
+  theme_classic()
+```
+
+#### Herbaria Models
+
+Now moving on to add the collection variable (i.e. which herbarium it is found in) to the glmm
+
+```{r}
+collection_summary <- dbGetQuery(
+  con,
+  "SELECT
+     NULLIF(
+       UPPER(TRIM(Ctrl_collectionCodeStandalize)),
+       ''
+     ) AS collection,
+
+     COUNT(*) AS total_specimens,
+
+     COUNT(*) FILTER (WHERE identified = 1)
+       AS n_identified,
+
+     COUNT(*) FILTER (WHERE identified = 0)
+       AS n_unidentified
+
+   FROM specimens
+
+   WHERE genus IS NOT NULL
+     AND TRIM(genus) != ''
+     AND TRY_CAST(Ctrl_year AS INTEGER) IS NOT NULL
+
+   GROUP BY collection
+   ORDER BY total_specimens DESC"
+)
+
+View(collection_summary)
+
+#Summarising the dataframe 
+
+# Number of distinct non-missing collections
+sum(!is.na(collection_summary$collection))
+
+# Ten largest collections
+head(collection_summary, 10)
+
+# Specimens with missing collection codes
+subset(collection_summary, is.na(collection))
+
+# Distribution of collection sizes
+summary(collection_summary$total_specimens)
+
+# Number of collections with fewer than 10 specimens
+sum(collection_summary$total_specimens < 10)
+```
+
+Filtering the collection data and creating a dataframe with collection year, herbarium, and genus for a mixed effects model
+
+```{r}
+
+genus_year_collection_data <- dbGetQuery(
+  con,
+  "SELECT
+     UPPER(TRIM(genus)) AS genus,
+
+     TRY_CAST(Ctrl_year AS INTEGER)
+       AS collection_year,
+
+     NULLIF(
+       UPPER(TRIM(Ctrl_collectionCodeStandalize)),
+       ''
+     ) AS collection,
+
+     COUNT(*) FILTER (WHERE identified = 1)
+       AS n_identified,
+
+     COUNT(*) FILTER (WHERE identified = 0)
+       AS n_unidentified
+
+   FROM specimens
+
+   WHERE genus IS NOT NULL
+     AND TRIM(genus) != ''
+     AND TRY_CAST(Ctrl_year AS INTEGER) IS NOT NULL
+     AND Ctrl_collectionCodeStandalize IS NOT NULL
+     AND TRIM(Ctrl_collectionCodeStandalize) != ''
+
+   GROUP BY genus, collection_year, collection"
+)
+
+View(genus_year_collection_data)
+
+#Exploring this data frame size and variables
+# Number of grouped rows
+nrow(genus_year_collection_data)
+
+# Total number of specimens
+sum(genus_year_collection_data$n_identified) +
+  sum(genus_year_collection_data$n_unidentified)
+
+# Number of collections
+length(unique(genus_year_collection_data$collection))
+
+# Number of genera
+length(unique(genus_year_collection_data$genus))
+
+# Check for potential placeholder collection codes
+subset(
+  collection_summary,
+  collection %in% c("?", "NA", "NULL", "UNKNOWN", "N/A")
+)
+```
+
+```{r}
+#Cleaning the dataframe for model analysis <- DO NOT RUN
+
+#genus_year_collection_data$genus <- factor(
+ # genus_year_collection_data$genus
+#)
+
+#genus_year_collection_data$collection <- factor(
+ # genus_year_collection_data$collection
+#)
+#
+#genus_year_collection_data$year_scaled <-
+ # (genus_year_collection_data$collection_year - 1900) / 10
+
+
+```
+
+```{r}
+#Creating the model using GlmmTMB <_ DO NOT RUN
+
+#library(glmmTMB)
+#library(splines)
+#
+#model_genus_year_collection <- glmmTMB(
+ # cbind(n_identified, n_unidentified) ~
+  #  genus +
+   # ns(year_scaled, df = 4) +
+    #(1 | collection),
+  #data = genus_year_collection_data,
+  #family = binomial(link = "logit"),
+  #sparseX = c(cond = TRUE)
+#)
+```
+
+SO this didn't work for my laptop so i'm creating a model for just the herbaria and see if each herbarium has a different identification rate
+
+```{r}
+#Creating a datframe with all specimens and herbaria (no need for filtering for having year)
+
+herbarium_model_data <- dbGetQuery(
+  con,
+  "SELECT
+     UPPER(TRIM(Ctrl_collectionCodeStandalize))
+       AS collection,
+
+     COUNT(*) FILTER (WHERE identified = 1)
+       AS n_identified,
+
+     COUNT(*) FILTER (WHERE identified = 0)
+       AS n_unidentified
+
+   FROM specimens
+
+   WHERE Ctrl_collectionCodeStandalize IS NOT NULL
+     AND TRIM(Ctrl_collectionCodeStandalize) != ''
+
+   GROUP BY collection
+   ORDER BY collection"
+)
+
+herbarium_model_data$collection <- factor(
+  herbarium_model_data$collection
+)
+
+View(herbarium_model_data)
+```
+
+```{r}
+#Fitting the model with GlmmTMB
+
+library(glmmTMB)
+
+model_herbarium <- glmmTMB(
+  cbind(n_identified, n_unidentified) ~
+    1 + (1 | collection),
+  data = herbarium_model_data,
+  family = binomial(link = "logit")
+)
+
+summary(model_herbarium)
+```
+
+```{r}
+# Looking at herbaria without the model
+#Ranking herbaria by unidentification rate
+
+library(dplyr)
+
+herbarium_rankings <- herbarium_model_data %>%
+  mutate(
+    total_specimens = n_identified + n_unidentified,
+    
+    percentage_identified =
+      100 * n_identified / total_specimens,
+    
+    percentage_unidentified =
+      100 * n_unidentified / total_specimens
+  ) %>%
+  arrange(percentage_identified)
+
+View(herbarium_rankings)
+
+
+
+```
+
+Problem with this is that some collections have only 1 or 2 specimens which skews that proportion. Using this mixed effect model with partial pooling can correct for this
+
+```{r}
+herbarium_rankings$model_probability <- predict(
+  model_herbarium,
+  newdata = herbarium_rankings,
+  type = "response",
+  re.form = NULL
+)
+
+herbarium_rankings$model_percentage <-
+  100 * herbarium_rankings$model_probability
+
+herbarium_rankings <- herbarium_rankings %>%
+  arrange(model_probability)
+
+View(herbarium_rankings)
+```
+
+```{r}
+#Herbaria as a fixed effects model 
+# Convert collection to a categorical variable
+
+herbarium_model_data$collection <- factor(
+  herbarium_model_data$collection
+)
+
+# Set Kew as the reference collection
+
+herbarium_model_data$collection <- relevel(
+  herbarium_model_data$collection,
+  ref = "K"
+)
+
+# Using brglm2 which is a bias reduction model, need this because some collections have only identified or only unidentified specimens which don't work for a logistic binomial regression
+
+library(brglm2)
+
+model_herbarium_fixed_br <- glm(
+  cbind(n_identified, n_unidentified) ~ collection,
+  data = herbarium_model_data,
+  family = binomial(link = "logit"),
+  method = brglm2::brglmFit,
+  type = "AS_mean"
+)
+
+summary(model_herbarium_fixed_br)
+```
+
+```{r}
+#Exploration of this herbarium fixed effect model
+
+herbarium_fixed_predictions <- herbarium_model_data
+
+# Total number of specimens
+
+herbarium_fixed_predictions$total_specimens <-
+  herbarium_fixed_predictions$n_identified +
+  herbarium_fixed_predictions$n_unidentified
+
+# Observed identification proportion
+
+herbarium_fixed_predictions$observed_probability <-
+  herbarium_fixed_predictions$n_identified /
+  herbarium_fixed_predictions$total_specimens
+
+# Model predictions on the log-odds scale
+
+predictions <- predict(
+  model_herbarium_fixed_br,
+  newdata = herbarium_fixed_predictions,
+  type = "link",
+  se.fit = TRUE
+)
+
+# Convert to probabilities
+
+herbarium_fixed_predictions$predicted_probability <-
+  plogis(predictions$fit)
+
+# Approximate 95% confidence intervals
+
+herbarium_fixed_predictions$lower_CI <-
+  plogis(predictions$fit - 1.96 * predictions$se.fit)
+
+herbarium_fixed_predictions$upper_CI <-
+  plogis(predictions$fit + 1.96 * predictions$se.fit)
+
+# Sort from lowest to highest identification probability
+
+herbarium_fixed_predictions <-
+  herbarium_fixed_predictions[
+    order(herbarium_fixed_predictions$predicted_probability),
+  ]
+
+View(herbarium_fixed_predictions)
+
+
+#Looking at only herbaria with at least 1000 specimens included
+
+herbarium_large <- herbarium_fixed_predictions %>%
+  filter(total_specimens >= 1000) %>%
+  arrange(predicted_probability)
+
+View(herbarium_large)
+
+head(herbarium_large, 20)
+```
+
+```{r}
+library(ggplot2)
+library(dplyr)
+
+herbarium_plot_data <- herbarium_large %>%
+  slice_min(predicted_probability, n = 20)
+
+ggplot(
+  herbarium_plot_data,
+  aes(
+    x = reorder(collection, predicted_probability),
+    y = predicted_probability
+  )
+) +
+  geom_point(size = 2.5) +
+  geom_errorbar(
+    aes(
+      ymin = lower_CI,
+      ymax = upper_CI
+    ),
+    width = 0.2
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    limits = c(0, 1)
+  ) +
+  labs(
+    x = "Herbarium collection",
+    y = "Predicted probability of species-level identification",
+    title = "Variation in identification probability among herbaria",
+    subtitle = "20 lowest-ranked collections with at least 1,000 records"
+  ) +
+  theme_classic()
+```
