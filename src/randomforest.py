@@ -11,7 +11,7 @@ unident_data_path = load_data_path("top100_registros_nao_identificados_campos_an
 df = combine_data(indent_data_path, unident_data_path)
 
 # make sample data - or switch off by hashing and unhashing
-df_sample = df_sample_set(df,10_000)
+df_sample = df_sample_set(df,100000)
 #df_sample = df
 
 df_sample = fill_nulls(df_sample, "Ctrl_year", 0)
