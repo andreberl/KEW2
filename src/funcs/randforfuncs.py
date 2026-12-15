@@ -5,6 +5,8 @@ matplotlib.use("QtAgg")
 #import libraries
 import polars as pl
 import matplotlib.pyplot as plt
+import joblib
+from datetime import datetime
 from pathlib import Path
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report, ConfusionMatrixDisplay
@@ -71,6 +73,12 @@ def train_random_forest(
         outcome_col: str
         ):
     """ Build a random forest model """
+    start_time = datetime.now().strftime("%m-%d_%H:%M")
+    # Define output path - redefine object name before saving
+    object_name = "NA"
+    output_path = Path("outputs") / f'{object_name}_{start_time}'
+
+    print(f'Status message: Encoding data {datetime.now().strftime("%H:%M:%S")}')
     data = df.select(feature_cols + [outcome_col]).to_pandas()
 
     X = data[feature_cols]
@@ -88,8 +96,9 @@ def train_random_forest(
         remainder = "passthrough"
         )
 
-    print(df.select(pl.col("Ctrl_countryCode").n_unique()))
+    #print(df.select(pl.col("Ctrl_countryCode").n_unique()))
     
+    #Check numeric data
     for col in feature_cols:
         print(col, df[col].dtype)
         if df[col].dtype.is_numeric():
@@ -111,7 +120,7 @@ def train_random_forest(
             n_jobs=-1
         )
     )
-
+    #Split train/test data
     X_train, X_test, y_train, y_test = train_test_split(
         X,
         y,
@@ -119,15 +128,23 @@ def train_random_forest(
         random_state= 35,
         stratify = y
     )
-
+    #Fit the model
     model.fit(X_train, y_train)
-
+    print(f'Status message: Fitting model {datetime.now().strftime("%H:%M:%S")}')
+    #Test the model's output
+    print(f'Status message: Generating Prediction {datetime.now().strftime("%H:%M:%S")}')
     predictions = model.predict(X_test)
-
+    #Print Results
     results = {
         "report": classification_report(y_test, predictions),
     }
 
+    #Save model
+    output_path = Path("outputs") / f'randfor_model_{start_time}'
+    joblib.dump(model, output_path)
+    # call upon the model with: model = joblib.load("filepath")
+
+    #Generate Confusion Matrix
     ConfusionMatrixDisplay.from_predictions(
         y_test,
         predictions,
@@ -137,6 +154,9 @@ def train_random_forest(
     )
     plt.title("Random forest: test set")
     plt.tight_layout()
+    #save and show confusion matrix
+    output_path = Path("outputs") / f'confusion_matrix_{start_time}'
+    plt.savefig(output_path, dpi = 300, bbox_inches = "tight")
     plt.show()
 
     return model, results
