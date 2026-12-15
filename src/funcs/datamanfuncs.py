@@ -153,4 +153,27 @@ def decade_count(
     df_decade.write_csv(output_path)
     return df_decade
 
-        
+def add_by_genus(main_data: pl.DataFrame, by_genus_data: Path, on_column: str):
+    """
+    Join data by genus to a df. 'on_column' represents the column name of the 
+    data of interest for string data.
+    """
+    df = main_data
+    # Read the supplementary file
+    df_supp = (
+        pl.scan_csv(by_genus_data,
+                    schema_overrides={
+                        "genus": pl.String,
+                        on_column: pl.String,
+                    })
+                    .select(["genus", on_column])
+                    .collect()
+    )
+    # Combine data into a single df adding the on_column as a new column
+    result = (
+        df.lazy()
+        .join(df_supp, on=on_column, how="left")
+        .collect()
+    )
+    # Return combined df
+    return result
