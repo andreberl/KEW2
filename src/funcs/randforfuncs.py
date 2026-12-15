@@ -15,58 +15,6 @@ from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder
 
-def combine_data(ident: Path, unident: Path):
-    """
-    Combine data and add binary identifier.
-    1 for Identified
-    0 for Unidentified
-    In "identified" column.
-    """
-    # Convert to df and add "Identified" column
-    df_ident = pl.read_csv(
-        ident,
-        schema_overrides={
-            "Ctrl_gbifID": pl.String, 
-            "Ctrl_year": pl.Int64, 
-            "parseGBIF_decimalLatitude": pl.Float64,
-            "parseGBIF_decimalLongitude": pl.Float64
-            }
-        )
-    df_ident = df_ident.with_columns(
-        pl.lit("1").alias("identified")
-    )
-
-    df_unident = pl.read_csv(
-        unident,
-        schema_overrides={
-            "Ctrl_gbifID": pl.String, 
-            "Ctrl_year": pl.Int64, 
-            "parseGBIF_decimalLatitude": pl.Float64,
-            "parseGBIF_decimalLongitude": pl.Float64
-            }
-        )
-    df_unident = df_unident.with_columns(
-        pl.lit("0").alias("identified")
-    )
-
-    #Combine df's
-    df = pl.concat([df_ident, df_unident])
-
-    return df
-
-def df_sample_set(df: pl.DataFrame, size: int):
-    """ Pull a sample set of given size """
-    sample = df.sample(n = size, seed = 35)
-    return sample
-
-def fill_nulls(df: pl.DataFrame, column_name: str, fill_value):
-    """ Fill missing values with fill_value and add column {column_name}_missing"""
-    df_filled = df.with_columns(
-        pl.col(column_name).is_null().cast(pl.Int8).alias(f"{column_name}_missing"),
-        pl.col(column_name).fill_null(fill_value)
-    )
-    return df_filled
-
 def train_random_forest(
         df: pl.DataFrame,
         feature_cols: list[str],
@@ -76,7 +24,7 @@ def train_random_forest(
     start_time = datetime.now().strftime("%m-%d_%H:%M")
     # Define output path - redefine object name before saving
     object_name = "NA"
-    output_path = Path("outputs") / f'{object_name}_{start_time}'
+    output_path = Path("outputs") / "random_forests" / f'{object_name}_{start_time}'
 
     print(f'Status message: Encoding data {datetime.now().strftime("%H:%M:%S")}')
     data = df.select(feature_cols + [outcome_col]).to_pandas()
@@ -140,7 +88,7 @@ def train_random_forest(
     }
 
     #Save model
-    output_path = Path("outputs") / f'randfor_model_{start_time}'
+    output_path = Path("outputs") / "random_forests" / f'randfor_model_{start_time}'
     joblib.dump(model, output_path)
     # call upon the model with: model = joblib.load("filepath")
 
@@ -155,7 +103,7 @@ def train_random_forest(
     plt.title("Random forest: test set")
     plt.tight_layout()
     #save and show confusion matrix
-    output_path = Path("outputs") / f'confusion_matrix_{start_time}'
+    output_path = Path("outputs") / "random_forests" / f'confusion_matrix_{start_time}'
     plt.savefig(output_path, dpi = 300, bbox_inches = "tight")
     plt.show()
 
