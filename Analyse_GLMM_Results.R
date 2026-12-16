@@ -147,3 +147,54 @@ write.csv(
   "results/attempt_3_converged/genus_dispersion.csv",
   row.names = FALSE
 )
+
+# Investigate dispersion by group size
+
+residual_data$group_size <-
+  residual_data$n_identified +
+  residual_data$n_unidentified
+
+# Categorise groups by number of specimens
+
+residual_data$size_category <- cut(
+  residual_data$group_size,
+  breaks = c(0, 1, 5, 10, 50, 100, 500, 1000, Inf),
+  labels = c(
+    "1",
+    "2-5",
+    "6-10",
+    "11-50",
+    "51-100",
+    "101-500",
+    "501-1000",
+    "1001+"
+  )
+)
+
+# Summarise residual variation by group size
+
+size_dispersion <- aggregate(
+  cbind(
+    pearson_squared,
+    n_groups,
+    group_size
+  ) ~ size_category,
+  data = residual_data,
+  FUN = sum
+)
+
+# Calculate dispersion ratio
+
+size_dispersion$dispersion_ratio <-
+  size_dispersion$pearson_squared /
+  size_dispersion$n_groups
+
+print(size_dispersion)
+
+# Save results
+
+write.csv(
+  size_dispersion,
+  "results/attempt_3_converged/group_size_dispersion.csv",
+  row.names = FALSE
+)
