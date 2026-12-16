@@ -76,3 +76,74 @@ write.csv(
   row.names = FALSE
 )
 
+# Investigate residual variation by genus
+
+model_frame <- model.frame(model)
+
+# Extract the observed counts from the fitted model
+
+observed_counts <- model.response(model_frame)
+
+# Create a residual diagnostic dataframe
+
+residual_data <- data.frame(
+  genus = model_frame$genus,
+  collection = model_frame$collection,
+  n_identified = observed_counts[, 1],
+  n_unidentified = observed_counts[, 2],
+  pearson_squared = pearson_residuals^2,
+  n_groups = 1
+)
+
+# Check that all observations are represented
+
+stopifnot(
+  nrow(residual_data) == 1800206,
+  sum(residual_data$n_identified +
+        residual_data$n_unidentified) == 22365251
+)
+
+# Summarise residual variation by genus
+
+genus_dispersion <- aggregate(
+  cbind(
+    pearson_squared,
+    n_groups,
+    n_identified,
+    n_unidentified
+  ) ~ genus,
+  data = residual_data,
+  FUN = sum
+)
+
+# Calculate total specimen counts
+
+genus_dispersion$total_specimens <-
+  genus_dispersion$n_identified +
+  genus_dispersion$n_unidentified
+
+# Calculate mean squared Pearson residual
+
+genus_dispersion$dispersion_ratio <-
+  genus_dispersion$pearson_squared /
+  genus_dispersion$n_groups
+
+# Rank genera from highest to lowest residual variation
+
+genus_dispersion <- genus_dispersion[
+  order(genus_dispersion$dispersion_ratio,
+        decreasing = TRUE),
+]
+
+# Display results
+
+print(head(genus_dispersion, 15))
+print(tail(genus_dispersion, 15))
+
+# Save results
+
+write.csv(
+  genus_dispersion,
+  "results/attempt_3_converged/genus_dispersion.csv",
+  row.names = FALSE
+)
