@@ -196,7 +196,13 @@ model_genus_year_collection <- glmmTMB(
   data = genus_year_collection_data,
   family = binomial(link = "logit"),
   sparseX = c(cond = TRUE),
-  na.action = na.fail
+  na.action = na.fail,
+  
+  control = glmmTMBControl(
+    parallel = as.integer(
+      Sys.getenv("SLURM_CPUS_PER_TASK", unset = "1")
+    )
+  )
 )
 
 model_end <- Sys.time()
