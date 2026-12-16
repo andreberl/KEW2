@@ -201,6 +201,10 @@ model_genus_year_collection <- glmmTMB(
   control = glmmTMBControl(
     parallel = as.integer(
       Sys.getenv("SLURM_CPUS_PER_TASK", unset = "1")
+    ),
+    optCtrl = list(
+      iter.max = 1000,
+      eval.max = 1000
     )
   )
 )
