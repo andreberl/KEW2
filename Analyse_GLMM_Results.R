@@ -198,3 +198,53 @@ write.csv(
   "results/attempt_3_converged/group_size_dispersion.csv",
   row.names = FALSE
 )
+
+# Investigate residual variation by herbarium
+
+herbarium_dispersion <- aggregate(
+  cbind(
+    pearson_squared,
+    n_groups,
+    n_identified,
+    n_unidentified
+  ) ~ collection,
+  data = residual_data,
+  FUN = sum
+)
+
+herbarium_dispersion$total_specimens <-
+  herbarium_dispersion$n_identified +
+  herbarium_dispersion$n_unidentified
+
+herbarium_dispersion$dispersion_ratio <-
+  herbarium_dispersion$pearson_squared /
+  herbarium_dispersion$n_groups
+
+herbarium_dispersion$mean_group_size <-
+  herbarium_dispersion$total_specimens /
+  herbarium_dispersion$n_groups
+
+# Restrict descriptive ranking to well-represented herbaria
+
+herbarium_dispersion_large <- subset(
+  herbarium_dispersion,
+  total_specimens >= 1000 & n_groups >= 100
+)
+
+herbarium_dispersion_large <- herbarium_dispersion_large[
+  order(
+    herbarium_dispersion_large$dispersion_ratio,
+    decreasing = TRUE
+  ),
+]
+
+print(head(herbarium_dispersion_large, 15))
+print(tail(herbarium_dispersion_large, 15))
+
+# Save results for all herbaria
+
+write.csv(
+  herbarium_dispersion,
+  "results/attempt_3_converged/herbarium_dispersion.csv",
+  row.names = FALSE
+)
