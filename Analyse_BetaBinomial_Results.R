@@ -125,3 +125,58 @@ write.csv(
   "results/beta_binomial/dispersion_diagnostics.csv",
   row.names = FALSE
 )
+
+# Investigate beta-binomial residual variation
+
+residual_data <- data.frame(
+  genus = model_frame$genus,
+  collection = model_frame$collection,
+  n_identified = n_identified,
+  n_unidentified = n_unidentified,
+  group_size = group_size,
+  pearson_squared = pearson_residuals^2,
+  n_groups = 1
+)
+
+# Use the same group-size categories as before
+
+residual_data$size_category <- cut(
+  residual_data$group_size,
+  breaks = c(0, 1, 5, 10, 50, 100, 500, 1000, Inf),
+  labels = c(
+    "1",
+    "2-5",
+    "6-10",
+    "11-50",
+    "51-100",
+    "101-500",
+    "501-1000",
+    "1001+"
+  )
+)
+
+# Summarise residual variation by group size
+
+size_dispersion <- aggregate(
+  cbind(
+    pearson_squared,
+    n_groups,
+    group_size
+  ) ~ size_category,
+  data = residual_data,
+  FUN = sum
+)
+
+size_dispersion$dispersion_ratio <-
+  size_dispersion$pearson_squared /
+  size_dispersion$n_groups
+
+print(size_dispersion)
+
+# Save results
+
+write.csv(
+  size_dispersion,
+  "results/beta_binomial/group_size_dispersion.csv",
+  row.names = FALSE
+)
