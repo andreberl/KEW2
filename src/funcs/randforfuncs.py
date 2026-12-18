@@ -111,16 +111,17 @@ def train_random_forest(
     return model, results
 
 def load_pickle(
-        pickle_path: str,
+        pickle_path,
 ):
     with open(pickle_path, "rb") as f:
-        obj = pickle.load(f)
+        obj = joblib.load(f)
 
     #Print pickle file
     print(type(obj))
 
-    print("Model steps")
-    print(obj.named_steps.keys())
+    print("Model params")
+    print("Trees:", obj.n_estimators)
+    print("Training rows:", obj.estimators_[0].tree_.n_node_samples[0])
 
     print("Model Importance Inferences")
     preprocessor = obj.named_steps["columntransformer"]
@@ -128,9 +129,8 @@ def load_pickle(
 
     for name, importance in sorted(
         zip(preprocessor.get_feature_names_out(), forest.feature_importances_),
-        key+lambda pair: pair[1],
+        key=lambda pair: pair[1],
         reverse=True
     ):
-
-    print(f"{name}: {importance:.4f}")
+        print(f"{name}: {importance:.4f}")
     return

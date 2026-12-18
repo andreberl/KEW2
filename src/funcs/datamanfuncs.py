@@ -15,6 +15,14 @@ def load_data_path(filename: str):
     project_root = Path(__file__).resolve().parents[3]
     return project_root / "data" / filename
 
+def load_outputs_path(filename: str):
+    """
+    Return the str path of the outputs folder and given filename
+    from funcs folder
+    """
+    src_path = Path(__file__).resolve().parents[1]
+    return src_path / "outputs" / filename
+
 def count_unique_genera(data_path: str | Path):
     """
     Return a table that lists the unique Family - Genera combination and the total 
