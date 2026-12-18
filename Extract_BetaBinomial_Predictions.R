@@ -513,3 +513,273 @@ write.csv(
 )
 
 print("Adjusted genus confidence intervals saved.")
+
+# Extract observed herbarium identification counts
+
+herbarium_observed_data <- data.frame(
+  collection = model_frame$collection,
+  n_identified = observed_counts[, 1],
+  n_unidentified = observed_counts[, 2],
+  n_groups = 1
+)
+
+# Aggregate counts by herbarium
+
+herbarium_observed <- aggregate(
+  cbind(
+    n_identified,
+    n_unidentified,
+    n_groups
+  ) ~ collection,
+  data = herbarium_observed_data,
+  FUN = sum
+)
+
+# Calculate total specimen counts
+
+herbarium_observed$total_specimens <-
+  herbarium_observed$n_identified +
+  herbarium_observed$n_unidentified
+
+# Calculate observed identification proportions
+
+herbarium_observed$observed_identification <-
+  herbarium_observed$n_identified /
+  herbarium_observed$total_specimens
+
+herbarium_observed$observed_non_identification <-
+  1 - herbarium_observed$observed_identification
+
+# Validate counts
+
+stopifnot(
+  nrow(herbarium_observed) == 1643,
+  sum(herbarium_observed$total_specimens) == 22365251,
+  sum(herbarium_observed$n_groups) == 1800206
+)
+
+# Save observed herbarium results
+
+write.csv(
+  herbarium_observed,
+  file.path(output_dir, "herbarium_observed.csv"),
+  row.names = FALSE
+)
+
+print("Observed herbarium counts successfully validated.")
+
+# Extract herbarium random intercepts and uncertainty
+
+herbarium_re <- ranef(
+  model,
+  condVar = TRUE
+)$cond$collection
+
+herbarium_variance <- attr(
+  herbarium_re,
+  "condVar"
+)
+
+# Validate random-effect dimensions
+
+stopifnot(
+  nrow(herbarium_re) == 1643,
+  length(herbarium_variance) == 1643
+)
+
+herbarium_adjusted <- data.frame(
+  collection = rownames(herbarium_re),
+  random_intercept = herbarium_re[, "(Intercept)"],
+  random_intercept_se = sqrt(
+    as.numeric(herbarium_variance)
+  )
+)
+
+# Calculate approximate conditional uncertainty intervals
+
+herbarium_adjusted$lower_95 <-
+  herbarium_adjusted$random_intercept -
+  1.96 * herbarium_adjusted$random_intercept_se
+
+herbarium_adjusted$upper_95 <-
+  herbarium_adjusted$random_intercept +
+  1.96 * herbarium_adjusted$random_intercept_se
+
+# Express herbarium effects as relative odds
+
+herbarium_adjusted$relative_identification_odds <-
+  exp(herbarium_adjusted$random_intercept)
+
+# Save herbarium effects
+
+write.csv(
+  herbarium_adjusted,
+  file.path(output_dir, "herbarium_random_effects.csv"),
+  row.names = FALSE
+)
+
+print("Herbarium random effects successfully extracted.")
+
+# Construct common reference conditions for herbaria
+
+# Create a lookup of fitted herbarium random intercepts
+
+herbarium_lookup <- setNames(
+  herbarium_adjusted$random_intercept,
+  herbarium_adjusted$collection
+)
+
+# Remove the original herbarium contribution
+# Retain genus, year and missing-year effects
+
+herbarium_reference_log_odds <-
+  fitted_log_odds -
+  herbarium_lookup[
+    as.character(model_frame$collection)
+  ]
+
+# Validate reference distribution
+
+stopifnot(
+  length(herbarium_reference_log_odds) == 1800206,
+  all(is.finite(herbarium_reference_log_odds))
+)
+
+print("Herbarium reference distribution successfully constructed.")
+
+
+# Compress identical reference values
+
+reference_frequency <- aggregate(
+  list(weight = rep(1, length(herbarium_reference_log_odds))),
+  by = list(log_odds = herbarium_reference_log_odds),
+  FUN = sum
+)
+
+stopifnot(
+  sum(reference_frequency$weight) == 1800206
+)
+
+# Function to calculate standardised identification
+
+standardise_herbarium <- function(intercept) {
+  
+  weighted.mean(
+    plogis(reference_frequency$log_odds + intercept),
+    w = reference_frequency$weight
+  )
+}
+
+# Calculate adjusted identification probabilities
+
+herbarium_adjusted$adjusted_identification <- vapply(
+  herbarium_adjusted$random_intercept,
+  standardise_herbarium,
+  numeric(1)
+)
+
+herbarium_adjusted$adjusted_non_identification <-
+  1 - herbarium_adjusted$adjusted_identification
+
+print("Adjusted herbarium probabilities calculated.")
+
+# Calculate approximate conditional uncertainty intervals
+
+herbarium_adjusted$adjusted_lower_95 <- vapply(
+  herbarium_adjusted$lower_95,
+  standardise_herbarium,
+  numeric(1)
+)
+
+herbarium_adjusted$adjusted_upper_95 <- vapply(
+  herbarium_adjusted$upper_95,
+  standardise_herbarium,
+  numeric(1)
+)
+
+# Convert intervals to non-identification probabilities
+
+herbarium_adjusted$unidentified_lower_95 <-
+  1 - herbarium_adjusted$adjusted_upper_95
+
+herbarium_adjusted$unidentified_upper_95 <-
+  1 - herbarium_adjusted$adjusted_lower_95
+
+stopifnot(
+  all(is.finite(herbarium_adjusted$adjusted_identification)),
+  all(
+    herbarium_adjusted$adjusted_lower_95 <=
+      herbarium_adjusted$adjusted_identification
+  ),
+  all(
+    herbarium_adjusted$adjusted_upper_95 >=
+      herbarium_adjusted$adjusted_identification
+  )
+)
+
+# Combine observed and adjusted herbarium results
+
+herbarium_results <- merge(
+  herbarium_observed,
+  herbarium_adjusted,
+  by = "collection"
+)
+
+# Validate combined results
+
+stopifnot(
+  nrow(herbarium_results) == 1643,
+  sum(herbarium_results$total_specimens) == 22365251
+)
+
+# Rank herbaria by adjusted non-identification
+
+herbarium_results$adjusted_rank <- rank(
+  -herbarium_results$adjusted_non_identification,
+  ties.method = "min"
+)
+
+herbarium_results <- herbarium_results[
+  order(herbarium_results$adjusted_rank),
+]
+
+# Select well-represented herbaria for interpretation
+
+herbarium_results_large <- subset(
+  herbarium_results,
+  total_specimens >= 1000 & n_groups >= 100
+)
+
+# Display selected results
+
+display_columns <- c(
+  "collection",
+  "total_specimens",
+  "n_unidentified",
+  "observed_non_identification",
+  "adjusted_non_identification",
+  "unidentified_lower_95",
+  "unidentified_upper_95"
+)
+
+print(head(herbarium_results_large[, display_columns], 20))
+
+print(tail(herbarium_results_large[, display_columns], 20))
+
+# Save results for all herbaria
+
+write.csv(
+  herbarium_results,
+  file.path(output_dir, "herbarium_adjusted_results.csv"),
+  row.names = FALSE
+)
+
+# Save results for well-represented herbaria
+
+write.csv(
+  herbarium_results_large,
+  file.path(output_dir, "herbarium_adjusted_large.csv"),
+  row.names = FALSE
+)
+
+print("Adjusted herbarium results successfully saved.")
