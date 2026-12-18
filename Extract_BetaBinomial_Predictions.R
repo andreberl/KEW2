@@ -359,3 +359,157 @@ write.csv(
 )
 
 print("Fixed-effect estimates and confidence intervals saved.")
+
+# Calculate uncertainty in standardised genus predictions
+
+# Extract fixed-effect covariance matrix
+
+fixed_vcov <- as.matrix(vcov(model)$cond)
+
+# Construct the fixed-effect design matrix
+
+X <- model.matrix(
+  model,
+  component = "cond"
+)
+
+# Ensure coefficient ordering is consistent
+
+X <- X[, names(fixed_effects), drop = FALSE]
+
+fixed_vcov <- fixed_vcov[
+  names(fixed_effects),
+  names(fixed_effects),
+  drop = FALSE
+]
+
+# Identify genus columns
+
+genus_columns <- grep(
+  "^genus",
+  colnames(X)
+)
+
+# Remove original genus contributions
+
+X[, genus_columns] <- 0
+
+# Validate matrix dimensions
+
+stopifnot(
+  nrow(X) == nrow(model_frame),
+  ncol(X) == length(fixed_effects),
+  all(is.finite(fixed_vcov))
+)
+
+print("Reference design matrix successfully constructed.")
+
+# Calculate standard errors using the delta method
+
+genus_probability_se <- vapply(
+  genus_levels,
+  function(g) {
+    
+    # Standardised predicted probabilities
+    
+    p <- plogis(
+      reference_log_odds +
+        genus_coefficients[g]
+    )
+    
+    # Derivative of the inverse-logit function
+    
+    derivative <- p * (1 - p)
+    
+    # Calculate average prediction gradient
+    
+    gradient <- as.numeric(
+      crossprod(X, derivative)
+    ) / length(p)
+    
+    names(gradient) <- names(fixed_effects)
+    
+    # Add the contribution of the selected genus
+    
+    genus_term <- paste0("genus", g)
+    
+    if (genus_term %in% names(gradient)) {
+      gradient[genus_term] <- mean(derivative)
+    }
+    
+    # Propagate fixed-effect uncertainty
+    
+    variance <- as.numeric(
+      crossprod(
+        gradient,
+        fixed_vcov %*% gradient
+      )
+    )
+    
+    sqrt(variance)
+  },
+  numeric(1)
+)
+
+stopifnot(
+  all(is.finite(genus_probability_se)),
+  all(genus_probability_se > 0)
+)
+
+# Add standard errors to genus results
+
+genus_results$adjusted_se <-
+  genus_probability_se[
+    as.character(genus_results$genus)
+  ]
+
+# Calculate confidence intervals on the logit scale
+
+adjusted_logit <- qlogis(
+  genus_results$adjusted_identification
+)
+
+adjusted_logit_se <-
+  genus_results$adjusted_se /
+  (
+    genus_results$adjusted_identification *
+      (1 - genus_results$adjusted_identification)
+  )
+
+# Transform confidence intervals back to probabilities
+
+genus_results$adjusted_lower_95 <- plogis(
+  adjusted_logit - 1.96 * adjusted_logit_se
+)
+
+genus_results$adjusted_upper_95 <- plogis(
+  adjusted_logit + 1.96 * adjusted_logit_se
+)
+
+# Display results
+
+print(
+  head(
+    genus_results[, c(
+      "genus",
+      "adjusted_identification",
+      "adjusted_se",
+      "adjusted_lower_95",
+      "adjusted_upper_95"
+    )],
+    15
+  )
+)
+
+# Save final genus prediction table
+
+write.csv(
+  genus_results,
+  file.path(
+    output_dir,
+    "genus_adjusted_confidence_intervals.csv"
+  ),
+  row.names = FALSE
+)
+
+print("Adjusted genus confidence intervals saved.")
