@@ -14,6 +14,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder
+import pickle
 
 def train_random_forest(
         df: pl.DataFrame,
@@ -109,3 +110,27 @@ def train_random_forest(
 
     return model, results
 
+def load_pickle(
+        pickle_path: str,
+):
+    with open(pickle_path, "rb") as f:
+        obj = pickle.load(f)
+
+    #Print pickle file
+    print(type(obj))
+
+    print("Model steps")
+    print(obj.named_steps.keys())
+
+    print("Model Importance Inferences")
+    preprocessor = obj.named_steps["columntransformer"]
+    forest = obj.named_steps["randomforestclassifier"]
+
+    for name, importance in sorted(
+        zip(preprocessor.get_feature_names_out(), forest.feature_importances_),
+        key+lambda pair: pair[1],
+        reverse=True
+    ):
+
+    print(f"{name}: {importance:.4f}")
+    return
