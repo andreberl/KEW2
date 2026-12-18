@@ -338,3 +338,36 @@ write.csv(
   "results/beta_binomial/calibration_diagnostics.csv",
   row.names = FALSE
 )
+
+# Investigate group-weighted calibration
+
+residual_data$observed_probability <-
+  residual_data$n_identified /
+  residual_data$group_size
+
+# Give each grouped observation equal weight
+
+group_calibration <- aggregate(
+  cbind(
+    observed_probability,
+    predicted_probability
+  ) ~ probability_category,
+  data = residual_data,
+  FUN = mean
+)
+
+# Calculate prediction differences
+
+group_calibration$prediction_difference <-
+  group_calibration$observed_probability -
+  group_calibration$predicted_probability
+
+print(group_calibration)
+
+# Save results
+
+write.csv(
+  group_calibration,
+  "results/beta_binomial/group_calibration.csv",
+  row.names = FALSE
+)
