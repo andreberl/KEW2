@@ -180,3 +180,104 @@ write.csv(
   "results/beta_binomial/group_size_dispersion.csv",
   row.names = FALSE
 )
+
+# Investigate beta-binomial dispersion by genus
+
+genus_dispersion <- aggregate(
+  cbind(
+    pearson_squared,
+    n_groups,
+    n_identified,
+    n_unidentified
+  ) ~ genus,
+  data = residual_data,
+  FUN = sum
+)
+
+# Calculate total specimen counts
+
+genus_dispersion$total_specimens <-
+  genus_dispersion$n_identified +
+  genus_dispersion$n_unidentified
+
+# Calculate mean squared Pearson residual
+
+genus_dispersion$dispersion_ratio <-
+  genus_dispersion$pearson_squared /
+  genus_dispersion$n_groups
+
+# Calculate mean group size
+
+genus_dispersion$mean_group_size <-
+  genus_dispersion$total_specimens /
+  genus_dispersion$n_groups
+
+# Rank genera by residual dispersion
+
+genus_dispersion <- genus_dispersion[
+  order(
+    genus_dispersion$dispersion_ratio,
+    decreasing = TRUE
+  ),
+]
+
+print(head(genus_dispersion, 15))
+print(tail(genus_dispersion, 15))
+
+# Save results
+
+write.csv(
+  genus_dispersion,
+  "results/beta_binomial/genus_dispersion.csv",
+  row.names = FALSE
+)
+
+# Investigate beta-binomial dispersion by herbarium
+
+herbarium_dispersion <- aggregate(
+  cbind(
+    pearson_squared,
+    n_groups,
+    n_identified,
+    n_unidentified
+  ) ~ collection,
+  data = residual_data,
+  FUN = sum
+)
+
+herbarium_dispersion$total_specimens <-
+  herbarium_dispersion$n_identified +
+  herbarium_dispersion$n_unidentified
+
+herbarium_dispersion$dispersion_ratio <-
+  herbarium_dispersion$pearson_squared /
+  herbarium_dispersion$n_groups
+
+herbarium_dispersion$mean_group_size <-
+  herbarium_dispersion$total_specimens /
+  herbarium_dispersion$n_groups
+
+# Apply the same descriptive thresholds as before
+
+herbarium_dispersion_large <- subset(
+  herbarium_dispersion,
+  total_specimens >= 1000 & n_groups >= 100
+)
+
+herbarium_dispersion_large <- herbarium_dispersion_large[
+  order(
+    herbarium_dispersion_large$dispersion_ratio,
+    decreasing = TRUE
+  ),
+]
+
+print(head(herbarium_dispersion_large, 15))
+print(tail(herbarium_dispersion_large, 15))
+
+# Save results for all herbaria
+
+write.csv(
+  herbarium_dispersion,
+  "results/beta_binomial/herbarium_dispersion.csv",
+  row.names = FALSE
+)
