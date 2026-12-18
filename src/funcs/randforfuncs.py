@@ -15,6 +15,7 @@ from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder
 import pickle
+import json
 
 def train_random_forest(
         df: pl.DataFrame,
@@ -63,7 +64,7 @@ def train_random_forest(
     model = make_pipeline(
         preprocess,
         RandomForestClassifier(
-            n_estimators= 300,
+            n_estimators= 50,
             random_state= 35,
             class_weight="balanced",
             n_jobs=-1
@@ -89,9 +90,25 @@ def train_random_forest(
     }
 
     #Save model
-    output_path = Path("outputs") / "random_forests" / f'randfor_model_{start_time}'
+    model_name = f'randfor_model_{start_time}'
+    output_path = Path("outputs") / "random_forests" / model_name
     joblib.dump(model, output_path)
     # call upon the model with: model = joblib.load("filepath")
+   
+    #Save model metadata
+    metadata = {
+        "model_name": model_name,
+        "dataset_rows": len(data),
+        "training_rows": len(X_train),
+        "test_rows": len(X_test),
+        "n_estimators": model.named_steps["randomforestclassifier"].n_estimators,
+        "features": feature_cols
+    }
+    with open(f"{output_path}_metadata.json", "w") as f:
+        json.dump(metadata, f, indent=2)
+    print(f"Model saved as {model_name}")
+    print("Meta-data for model is:")
+    print(metadata)
 
     #Generate Confusion Matrix
     ConfusionMatrixDisplay.from_predictions(
@@ -118,7 +135,7 @@ def load_pickle(
 
     #Print pickle file
     print(type(obj))
-
+    print()
     print("Model params")
     print("Trees:", obj.n_estimators)
     print("Training rows:", obj.estimators_[0].tree_.n_node_samples[0])
