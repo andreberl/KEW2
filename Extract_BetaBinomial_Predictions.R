@@ -234,3 +234,85 @@ write.csv(
   file.path(output_dir, "genus_adjusted_results.csv"),
   row.names = FALSE
 )
+
+# Calculate group-weighted observed identification
+
+observed_data$group_size <-
+  observed_data$n_identified +
+  observed_data$n_unidentified
+
+observed_data$group_identification <-
+  observed_data$n_identified /
+  observed_data$group_size
+
+genus_group_observed <- aggregate(
+  group_identification ~ genus,
+  data = observed_data,
+  FUN = mean
+)
+
+names(genus_group_observed)[2] <-
+  "observed_group_identification"
+
+# Combine with existing genus results
+
+genus_results <- merge(
+  genus_results,
+  genus_group_observed,
+  by = "genus"
+)
+
+# Difference associated with changing weighting
+
+genus_results$weighting_difference <-
+  genus_results$observed_group_identification -
+  genus_results$observed_identification
+
+# Difference associated with model adjustment
+
+genus_results$model_adjustment_difference <-
+  genus_results$adjusted_identification -
+  genus_results$observed_group_identification
+
+# Validate the decomposition
+
+stopifnot(
+  nrow(genus_results) == 100,
+  all(
+    abs(
+      genus_results$weighting_difference +
+        genus_results$model_adjustment_difference -
+        genus_results$adjustment_difference
+    ) < 1e-10
+  )
+)
+
+# Sort by adjusted identification probability
+
+genus_results <- genus_results[
+  order(genus_results$adjusted_identification),
+]
+
+# Display the three identification measures
+
+print(
+  genus_results[, c(
+    "genus",
+    "observed_identification",
+    "observed_group_identification",
+    "adjusted_identification",
+    "weighting_difference",
+    "model_adjustment_difference"
+  )]
+)
+
+# Save expanded results separately
+
+write.csv(
+  genus_results,
+  file.path(
+    output_dir,
+    "genus_weighting_comparison.csv"
+  ),
+  row.names = FALSE
+)
