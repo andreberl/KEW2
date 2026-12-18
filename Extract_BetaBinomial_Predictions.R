@@ -1,0 +1,236 @@
+# Extract_BetaBinomial_Predictions.R
+# Biological interpretation of the beta-binomial GLMM
+
+library(glmmTMB)
+library(splines)
+
+# Load the converged model
+
+model_path <- file.path(
+  "results",
+  "beta_binomial_converged",
+  "model_genus_year_collection.rds"
+)
+
+stopifnot(file.exists(model_path))
+
+model <- readRDS(model_path)
+
+# Validate the model
+
+stopifnot(
+  model$fit$convergence == 0,
+  isTRUE(model$sdr$pdHess),
+  family(model)$family == "betabinomial",
+  nobs(model) == 1800206
+)
+
+# Extract the original modelling data
+
+model_frame <- model.frame(model)
+
+observed_counts <- model.response(model_frame)
+
+# Extract fixed and random effects
+
+fixed_effects <- fixef(model)$cond
+
+herbarium_effects <- ranef(model)$cond$collection
+
+# Create a separate output directory
+
+output_dir <- "results/beta_binomial/predictions"
+
+dir.create(
+  output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+print("Model successfully loaded for prediction analysis.")
+
+# Extract observed specimen counts
+
+observed_data <- data.frame(
+  genus = model_frame$genus,
+  n_identified = observed_counts[, 1],
+  n_unidentified = observed_counts[, 2]
+)
+
+# Summarise specimen counts by genus
+
+genus_observed <- aggregate(
+  cbind(n_identified, n_unidentified) ~ genus,
+  data = observed_data,
+  FUN = sum
+)
+
+# Calculate total specimen counts
+
+genus_observed$total_specimens <-
+  genus_observed$n_identified +
+  genus_observed$n_unidentified
+
+# Calculate observed identification proportions
+
+genus_observed$observed_identification <-
+  genus_observed$n_identified /
+  genus_observed$total_specimens
+
+genus_observed$observed_non_identification <-
+  genus_observed$n_unidentified /
+  genus_observed$total_specimens
+
+# Validate observed genus counts
+
+stopifnot(
+  nrow(genus_observed) == 100,
+  
+  sum(genus_observed$total_specimens) == 22365251,
+  
+  sum(genus_observed$n_identified) == 20245032,
+  
+  sum(genus_observed$n_unidentified) == 2120219,
+  
+  all(
+    abs(
+      genus_observed$observed_identification +
+        genus_observed$observed_non_identification - 1
+    ) < 1e-10
+  )
+)
+
+print("Observed genus counts successfully validated.")
+
+# Save observed genus results
+
+write.csv(
+  genus_observed,
+  file.path(output_dir, "genus_observed.csv"),
+  row.names = FALSE
+)
+
+# Extract fitted log-odds, including herbarium effects
+
+fitted_log_odds <- predict(
+  model,
+  type = "link",
+  re.form = NULL
+)
+
+# Extract genus levels
+
+genus_levels <- levels(model_frame$genus)
+
+# Construct genus coefficient lookup
+
+genus_coefficients <- setNames(
+  numeric(length(genus_levels)),
+  genus_levels
+)
+
+# Identify genus coefficients
+
+genus_terms <- grep(
+  "^genus",
+  names(fixed_effects),
+  value = TRUE
+)
+
+genus_coefficients[
+  sub("^genus", "", genus_terms)
+] <- fixed_effects[genus_terms]
+
+# Validate coefficient lookup
+
+stopifnot(
+  length(genus_levels) == 100,
+  length(genus_terms) == 99,
+  all(is.finite(genus_coefficients)),
+  length(fitted_log_odds) == nrow(model_frame)
+)
+
+# Remove the original genus contribution
+
+reference_log_odds <-
+  fitted_log_odds -
+  genus_coefficients[as.character(model_frame$genus)]
+
+# Calculate standardised predictions for each genus
+
+genus_adjusted <- data.frame(
+  genus = genus_levels,
+  
+  adjusted_identification = vapply(
+    genus_levels,
+    function(g) {
+      
+      predicted <- plogis(
+        reference_log_odds +
+          genus_coefficients[g]
+      )
+      
+      mean(predicted)
+    },
+    numeric(1)
+  )
+)
+
+# Calculate adjusted non-identification probability
+
+genus_adjusted$adjusted_non_identification <-
+  1 - genus_adjusted$adjusted_identification
+
+# Validate predictions
+
+stopifnot(
+  nrow(genus_adjusted) == 100,
+  all(is.finite(genus_adjusted$adjusted_identification)),
+  all(genus_adjusted$adjusted_identification > 0),
+  all(genus_adjusted$adjusted_identification < 1)
+)
+
+print("Adjusted genus predictions successfully calculated.")
+
+# Combine observed and adjusted identification results
+
+genus_results <- merge(
+  genus_observed,
+  genus_adjusted,
+  by = "genus"
+)
+
+# Calculate difference between adjusted and observed rates
+
+genus_results$adjustment_difference <-
+  genus_results$adjusted_identification -
+  genus_results$observed_identification
+
+# Rank genera from lowest to highest identification
+
+genus_results$observed_rank <- rank(
+  genus_results$observed_identification,
+  ties.method = "min"
+)
+
+genus_results$adjusted_rank <- rank(
+  genus_results$adjusted_identification,
+  ties.method = "min"
+)
+
+# Sort by adjusted identification probability
+
+genus_results <- genus_results[
+  order(genus_results$adjusted_identification),
+]
+
+print(head(genus_results, 15))
+print(tail(genus_results, 15))
+
+# Save combined results
+
+write.csv(
+  genus_results,
+  file.path(output_dir, "genus_adjusted_results.csv"),
+  row.names = FALSE
+)
