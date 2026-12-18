@@ -316,3 +316,46 @@ write.csv(
   ),
   row.names = FALSE
 )
+
+# Extract fixed-effect estimates and uncertainty
+
+coefficient_table <- summary(model)$coefficients$cond
+
+fixed_effect_results <- data.frame(
+  term = rownames(coefficient_table),
+  estimate = coefficient_table[, "Estimate"],
+  standard_error = coefficient_table[, "Std. Error"],
+  p_value = coefficient_table[, "Pr(>|z|)"],
+  row.names = NULL
+)
+
+# Calculate 95% Wald confidence intervals
+
+fixed_effect_results$lower_log_odds <-
+  fixed_effect_results$estimate -
+  1.96 * fixed_effect_results$standard_error
+
+fixed_effect_results$upper_log_odds <-
+  fixed_effect_results$estimate +
+  1.96 * fixed_effect_results$standard_error
+
+# Convert to the odds scale
+
+fixed_effect_results$odds_ratio <-
+  exp(fixed_effect_results$estimate)
+
+fixed_effect_results$lower_odds_ratio <-
+  exp(fixed_effect_results$lower_log_odds)
+
+fixed_effect_results$upper_odds_ratio <-
+  exp(fixed_effect_results$upper_log_odds)
+
+# Save fixed-effect results
+
+write.csv(
+  fixed_effect_results,
+  file.path(output_dir, "fixed_effect_results.csv"),
+  row.names = FALSE
+)
+
+print("Fixed-effect estimates and confidence intervals saved.")
