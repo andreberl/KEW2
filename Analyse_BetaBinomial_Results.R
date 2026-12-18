@@ -281,3 +281,60 @@ write.csv(
   "results/beta_binomial/herbarium_dispersion.csv",
   row.names = FALSE
 )
+
+# Investigate model calibration
+
+residual_data$predicted_probability <-
+  predicted_probability
+
+residual_data$expected_identified <-
+  expected_identified
+
+# Group observations by predicted identification probability
+
+residual_data$probability_category <- cut(
+  residual_data$predicted_probability,
+  breaks = seq(0, 1, by = 0.1),
+  include.lowest = TRUE
+)
+
+# Summarise observed and predicted identification
+
+calibration_data <- aggregate(
+  cbind(
+    n_identified,
+    expected_identified,
+    group_size,
+    n_groups
+  ) ~ probability_category,
+  data = residual_data,
+  FUN = sum
+)
+
+# Observed identification probability
+
+calibration_data$observed_probability <-
+  calibration_data$n_identified /
+  calibration_data$group_size
+
+# Predicted identification probability
+
+calibration_data$predicted_probability <-
+  calibration_data$expected_identified /
+  calibration_data$group_size
+
+# Difference between observed and predicted
+
+calibration_data$prediction_difference <-
+  calibration_data$observed_probability -
+  calibration_data$predicted_probability
+
+print(calibration_data)
+
+# Save calibration results
+
+write.csv(
+  calibration_data,
+  "results/beta_binomial/calibration_diagnostics.csv",
+  row.names = FALSE
+)
