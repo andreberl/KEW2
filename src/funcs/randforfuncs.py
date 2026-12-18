@@ -102,10 +102,10 @@ def train_random_forest(
     )
     plt.title("Random forest: test set")
     plt.tight_layout()
-    #save and show confusion matrix
+    #save and close confusion matrix
     output_path = Path("outputs") / "random_forests" / f'confusion_matrix_{start_time}'
     plt.savefig(output_path, dpi = 300, bbox_inches = "tight")
-    plt.show()
+    plt.close()
 
     return model, results
 
