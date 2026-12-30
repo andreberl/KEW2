@@ -22,7 +22,7 @@ df = add_by_genus(df, sup_pub, "Publication_count")
 #print(df.head(10))
 # pl.Config.restore_defaults()
 
-df_sample = df_sample_set(df,10000) #sample of data
+df_sample = df_sample_set(df,100000) #sample of data
 #df_sample = df #all data
 
 df_sample = fill_nulls(df_sample, "Ctrl_year", 0)
@@ -30,7 +30,7 @@ df_sample = fill_nulls(df_sample, "Ctrl_countryCode", "Not_Specified")
 df_sample = fill_nulls(df_sample, "Ctrl_collectionCodeStandalize", "Not_Specified")
 df_sample = fill_nulls(df_sample, "Publication_count", 0)
 
-model, results = train_random_forest(
+model, results, result_path = train_random_forest(
     df = df_sample,
     feature_cols= [
         "Ctrl_year",
@@ -47,4 +47,5 @@ model, results = train_random_forest(
     ],
     outcome_col= "identified"
 )
+print(result_path)
 print(results["report"])

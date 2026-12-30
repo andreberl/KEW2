@@ -3,6 +3,7 @@
 import matplotlib
 matplotlib.use("QtAgg")
 #import libraries
+import os
 import polars as pl
 import matplotlib.pyplot as plt
 import joblib
@@ -24,9 +25,12 @@ def train_random_forest(
         ):
     """ Build a random forest model """
     start_time = datetime.now().strftime("%m-%d_%H:%M")
+    # Make a new folder for the model:
+    randfor_folder = Path("outputs") / "random_forests" / f'rf_{start_time}'
+    os.makedirs(randfor_folder, exist_ok=True)
     # Define output path - redefine object name before saving
     object_name = "NA"
-    output_path = Path("outputs") / "random_forests" / f'{object_name}_{start_time}'
+    output_path = randfor_folder / f'{object_name}_{start_time}'
 
     print(f'Status message: Encoding data {datetime.now().strftime("%H:%M:%S")}')
     data = df.select(feature_cols + [outcome_col]).to_pandas()
@@ -64,7 +68,7 @@ def train_random_forest(
     model = make_pipeline(
         preprocess,
         RandomForestClassifier(
-            n_estimators= 50,
+            n_estimators= 100,
             random_state= 35,
             class_weight="balanced",
             n_jobs=-1
@@ -91,7 +95,7 @@ def train_random_forest(
 
     #Save model
     model_name = f'randfor_model_{start_time}'
-    output_path = Path("outputs") / "random_forests" / model_name
+    output_path = randfor_folder / model_name
     joblib.dump(model, output_path)
     # call upon the model with: model = joblib.load("filepath")
    
@@ -121,11 +125,11 @@ def train_random_forest(
     plt.title("Random forest: test set")
     plt.tight_layout()
     #save and close confusion matrix
-    output_path = Path("outputs") / "random_forests" / f'confusion_matrix_{start_time}'
+    output_path = randfor_folder / f'confusion_matrix_{start_time}'
     plt.savefig(output_path, dpi = 300, bbox_inches = "tight")
     plt.close()
 
-    return model, results
+    return model, results, randfor_folder
 
 def load_pickle(
         pickle_path: str,
@@ -169,7 +173,8 @@ def visualize_pickle(
         .head(10)
     )
     model_name = metadata["model_name"]
-    output_path = Path("outputs") / "random_forests" / f'10feature_importances_{model_name}.png'
+    model_ver = model_name[len("randfor_modle_"):]
+    output_path = Path("outputs") / "random_forests" / f'rf_{model_ver}' / f'10feature_importances_{model_name}.png'
     #Reverse horizontal bar chart so most significant is at the top
     plot_data = data_topten.reverse()
 
