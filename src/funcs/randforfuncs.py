@@ -128,26 +128,61 @@ def train_random_forest(
     return model, results
 
 def load_pickle(
-        pickle_path,
+        pickle_path: str,
+        poi: str
 ):
-    with open(pickle_path, "rb") as f:
+    """
+    Loads Pickle data of a model including 
+    metadata and importances
+    """
+    with open(f"{pickle_path}/{poi}_metadata.json", "r") as m:
+        metadata = json.load(m)
+
+    with open(f"{pickle_path}/{poi}", "rb") as f:
         obj = joblib.load(f)
 
-    #Print pickle file
-    print(type(obj))
-    print()
-    print("Model params")
-    print("Trees:", obj.n_estimators)
-    print("Training rows:", obj.estimators_[0].tree_.n_node_samples[0])
-
-    print("Model Importance Inferences")
+    #Pull importances into a df
     preprocessor = obj.named_steps["columntransformer"]
     forest = obj.named_steps["randomforestclassifier"]
 
-    for name, importance in sorted(
-        zip(preprocessor.get_feature_names_out(), forest.feature_importances_),
-        key=lambda pair: pair[1],
-        reverse=True
-    ):
-        print(f"{name}: {importance:.4f}")
+    feature_names = preprocessor.get_feature_names_out()
+    importances = forest.feature_importances_
+
+    importance_df = pl.DataFrame({
+        "feature": feature_names,
+        "importance": importances,
+    }).sort("importance", descending = True)
+
+    return metadata, importance_df
+
+def visualize_pickle(
+        metadata: str,
+        importances: pl.DataFrame     
+):
+    """Loads the top ten importance variables and plots
+    the importance
+    """
+    data = importances
+    data_topten = (
+        data
+        .sort("importance", descending=True)
+        .head(10)
+    )
+    model_name = metadata["model_name"]
+    output_path = Path("outputs") / "random_forests" / f'10feature_importances_{model_name}.png'
+    #Reverse horizontal bar chart so most significant is at the top
+    plot_data = data_topten.reverse()
+
+    fig, ax = plt.subplots(figsize=(9,6))
+    ax.barh(
+        plot_data["feature"].to_list(),
+        plot_data["importance"].to_list(),
+        color = "steelblue"
+    )
+    ax.set_xlabel = ("Importance")
+    ax.set_title("Top 10 Random Forest Feature Importances")
+    fig.tight_layout()
+    fig.savefig(output_path, dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
     return
